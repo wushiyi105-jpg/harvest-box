@@ -2,6 +2,7 @@
 
 PRODUCT = {
   "name": "Harvest Box",
+  "scope": "local",
   "slug": "harvest-box",
   "pkg": "harvest_box",
   "cn": "周箱分配",
