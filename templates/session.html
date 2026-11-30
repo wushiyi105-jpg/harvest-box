@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}{{ report.title }} · {{ p.name }}{% endblock %}
+{% block body %}
+<main class="shell">
+  <section class="session-hero">
+    <div>
+      <a class="backlink" href="/app">← 本周装箱台</a>
+      <span class="rule">{{ p.kicker }} · {{ report.week_of }} 起</span>
+      <h1>{{ report.title }} <span class="status-badge {{ 'bad' if report.status in ['partial','empty'] else 'warn' if report.status == 'substituted' else 'good' }}">{{ report.status_label }}</span></h1>
+      <p class="deck">{{ report.summary }}</p>
+      <div class="hero-facts">
+        <span>revision {{ revision }}</span>
+        <span>{{ state.customers|length }} 户 · {{ state.box_types|length }} 档箱型</span>
+        {% if report.confirmed_at %}<span>确认人 {{ report.confirmed_by }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="session-actions">
+      <a class="btn" href="/app/sessions/{{ rec.id }}/picking">打开拣货单</a>
+      <a class="btn ghost" href="/app/sessions/{{ rec.id }}/picking" target="_blank" rel="noopener">打印 / 导出</a>
+    </div>
+  </section>
+
+  {% if notice %}<div class="alert ok standalone">{{ notice }}</div>{% endif %}
+  {% if error %}<div class="alert standalone">{{ error }}</div>{% endif %}
+  {% if report.status == 'empty' %}
+    <div class="empty-banner"><span class="node-tag bad">空白周</span><b>还没有订单和实收</b><span>从下面的「新增订单」和「登记实收」开始；也可以回工作台打开样例。</span></div>
+  {% endif %}
+
+  <div class="workspace board-workspace">
+    <section class="pad board-pad">
+      <div class="section-head">
+        <div><span class="eyebrow">库存票 → 箱单</span><h2>本周实收先扣，再逐箱勾</h2></div>
+        <span class="revision">低于缺口用橙，未处理用红</span>
+      </div>
+
+      <div class="stock-rail">
+        {% for row in report.picking %}
+          <div class="stock-ticket {{ 'low' if row.short > 0 else 'ok' if row.remaining > 0 else '' }}">
+            <span class="eyebrow">{{ row.veg }}</span>
+            <b>{{ row.received|qty }}<small>kg</small></b>
+            <span>已分 {{ row.allocated|qty }} · 替换入 {{ row.replacement_in|qty }} · 余 {{ row.remaining|qty }}</span>
+            {% if row.short > 0 %}<em>还缺 {{ row.short|qty }} kg</em>{% elif row.remaining == 0 %}<em class="muted">刚好吃完</em>{% endif %}
+          </div>
+        {% else %}
+          <p class="empty">还没有实收；先在下面登记一批。</p>
+        {% endfor %}
+      </div>
+
+      <div class="box-grid">
+        {% for box in report.boxes %}
+          <article class="box-card {{ box.status }}">
+            <header>
+              <div><span class="eyebrow">{{ box.customer.id }} · {{ box.customer.box }}</span><h3>{{ box.customer.name }}</h3></div>
+              <span class="pill {{ 'bad' if box.status == 'partial' else 'warn' if box.status == 'substituted' else 'ok' if box.status in ['complete'] else '' }}">{{ box.status_label }}</span>
+            </header>
+            {% if box.status == 'paused' %}
+              <p class="box-note">暂停，不占库存。</p>
+            {% else %}
+              <div class="line-list">
+                {% for line in box.lines %}
+                  <div class="line-row {{ line.line_status }}">
+                    <span>{{ line.veg }}</span>
+                    <span class="qty">{{ line.allocated|qty }}<small>/{{ line.need|qty }} kg</small></span>
+                    {% if line.replacement_to %}<em>{{ line.replacement_to }} {{ line.replacement_qty|qty }} kg</em>
+                    {% elif line.short_qty > 0 %}<em class="bad">缺 {{ line.short_qty|qty }} kg</em>
+                    {% else %}<em class="good">齐</em>{% endif %}
+                  </div>
+                {% endfor %}
+              </div>
+              {% if box.customer.avoid %}<p class="box-note">偏好：不加 {{ box.customer.avoid|join('、') }}</p>{% endif %}
+            {% endif %}
+          </article>
+        {% else %}
+          <div class="empty-banner compact"><b>还没有箱单</b><span>先新增订单，或回到工作台打开样例。</span></div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <aside class="side action-side">
+      <span class="eyebrow">本周判断</span>
+      <div class="metrics vertical">
+        {% for m in report.metrics %}<div class="metric {{ m.tone }}"><span>{{ m.label }}</span><b>{{ m.value }}</b></div>{% endfor %}
+      </div>
+
+      <div class="side-block">
+        <span class="eyebrow">替换记录</span>
+        {% if report.substitutions %}
+          {% for item in report.substitutions %}
+            <div class="swap-row"><b>{{ item.customer_name }}</b><span>{{ item.from }} 缺 {{ item.qty|qty }} kg</span><em>→ {{ item.to }} {{ item.qty|qty }} kg</em></div>
+          {% endfor %}
+        {% else %}<p class="empty">没有发生替换。</p>{% endif %}
+      </div>
+
+      <div class="side-block">
+        <span class="eyebrow">待处理</span>
+        {% if report.unresolved %}
+          {% for item in report.unresolved %}
+            <div class="swap-row bad"><b>{{ item.customer_name }}</b><span>{{ item.veg }} 缺 {{ item.short|qty }} kg</span><em>{{ item.reason }}</em></div>
+          {% endfor %}
+        {% else %}<p class="empty">没有未处理缺口。</p>{% endif %}
+      </div>
+
+      <div class="side-block confirm-block">
+        <span class="eyebrow">确认本周装箱</span>
+        {% if report.confirmed_at %}
+          <p class="status-line">已由 <b>{{ report.confirmed_by }}</b> 确认<br><span class="muted">{{ report.confirmed_at|localdt }}</span></p>
+        {% elif report.unresolved_count %}
+          <p class="status-line bad">还有 {{ report.unresolved_count }} 箱缺菜。先补替换或调整库存，再确认。</p>
+        {% else %}
+          <form method="post" action="/app/sessions/{{ rec.id }}/confirm">
+            <input type="hidden" name="base_revision" value="{{ revision }}">
+            <label>确认人<input name="confirmed_by" value="本机配菜员" maxlength="40"></label>
+            <button class="btn" type="submit">确认这周可以出库</button>
+          </form>
+        {% endif %}
+      </div>
+
+      <div class="actionline stack">
+        <a class="btn ghost" href="/app/sessions/{{ rec.id }}/picking.csv">导出总拣货 CSV</a>
+        <a class="btn ghost" href="/app/sessions/{{ rec.id }}/boxes.csv">导出逐箱 CSV</a>
+        <a class="btn ghost" href="/app/sessions/{{ rec.id }}/picking.md">导出 Markdown</a>
+      </div>
+      <a class="side-link" href="/app/records">全部历史周 →</a>
+    </aside>
+  </div>
+
+  <section class="pad data-panel">
+    <div class="section-head"><div><span class="eyebrow">底稿</span><h2>本周箱型、实收批次与替换规则</h2></div><span class="muted">结果可回到原始行核对</span></div>
+    <div class="table-columns">
+      <div>
+        <h3>箱型配置</h3>
+        <div class="mini-table"><table><thead><tr><th>箱型</th><th>装菜</th><th>量</th></tr></thead><tbody>
+          {% for box in state.box_types %}
+            {% for item in box['items'] %}<tr><td>{{ box.id }} · {{ box.name }}</td><td>{{ item.veg }}</td><td>{{ item.qty|qty }} {{ item.unit }}</td></tr>{% endfor %}
+          {% else %}<tr><td colspan="3" class="empty">还没有箱型。</td></tr>{% endfor %}
+        </tbody></table></div>
+      </div>
+      <div>
+        <h3>实收批次</h3>
+        <div class="mini-table"><table><thead><tr><th>批号</th><th>蔬菜</th><th>数量</th><th>来源</th><th>日期</th></tr></thead><tbody>
+          {% for lot in state.stock %}<tr><td><code>{{ lot.id }}</code></td><td>{{ lot.veg }}</td><td>{{ lot.qty|qty }} {{ lot.unit }}</td><td>{{ lot.supplier or '—' }}</td><td>{{ lot.received_on }}</td></tr>{% else %}<tr><td colspan="5" class="empty">还没有实收。</td></tr>{% endfor %}
+        </tbody></table></div>
+        <p class="fine scroll-hint">左右滑动看完整列 →</p>
+      </div>
+    </div>
+    <div class="rules-line">
+      <span class="eyebrow">替换规则</span>
+      {% for rule in state.substitutes %}<span class="rule-chip">{{ rule.from }} → {{ rule.to }} <small>P{{ rule.priority }}</small></span>{% else %}<span class="muted">没有配置替换规则。</span>{% endfor %}
+    </div>
+  </section>
+
+  {% if report.confirmed_at %}
+  <section class="pad entry-panel">
+    <div class="empty-banner compact"><span class="node-tag">已确认</span><b>本周装箱已锁定</b><span>实收、订单和替换规则不能再改；如需调整，回工作台新建一张周单。</span></div>
+  </section>
+  {% else %}
+  <section class="pad entry-panel">
+    <div class="section-head"><div><span class="eyebrow">补录入口</span><h2>把这一周补齐</h2></div><span class="muted">每次提交都校验 revision，旧页面不会覆盖新数据</span></div>
+    <div class="entry-grid">
+      <details class="entry-card">
+        <summary>登记实收 <span>+</span></summary>
+        <form method="post" action="/app/sessions/{{ rec.id }}/stock" class="entry-form">
+          <input type="hidden" name="base_revision" value="{{ revision }}">
+          <div class="two-col"><label>实收批号<input name="stock_id" required placeholder="S-YYYYMMDD-A"></label><label>蔬菜<input name="veg" required placeholder="胡萝卜" list="veg-list"></label></div>
+          <div class="two-col"><label>数量 kg<input name="qty" type="number" step="0.001" min="0.001" required placeholder="7"></label><label>日期<input name="received_on" type="date" value="{{ report.week_of }}"></label></div>
+          <label>来源 / 备注<input name="supplier" placeholder="东畦菜地"></label>
+          <label>备注<input name="note" placeholder="当日实收、损耗或临时采购"></label>
+          <button class="btn" type="submit">保存实收并重算</button>
+        </form>
+      </details>
+
+      <details class="entry-card">
+        <summary>新增订单 <span>+</span></summary>
+        <form method="post" action="/app/sessions/{{ rec.id }}/customer" class="entry-form">
+          <input type="hidden" name="base_revision" value="{{ revision }}">
+          <div class="two-col"><label>客户名<input name="name" required placeholder="陈家"></label><label>箱型<select name="box" required>{% for box in state.box_types %}<option value="{{ box.id }}">{{ box.id }} · {{ box.name }}</option>{% endfor %}</select></label></div>
+          <label class="checkline"><input type="checkbox" name="paused" value="yes"> 本周暂停，不占库存</label>
+          <label>忌口 / 偏好<input name="avoid" placeholder="不要香菜；不要土豆"></label>
+          <label>备注<input name="note" placeholder="门口自提、临时加箱"></label>
+          <button class="btn" type="submit">加入本周订单</button>
+        </form>
+      </details>
+
+      <details class="entry-card">
+        <summary>新增替换规则 <span>+</span></summary>
+        <form method="post" action="/app/sessions/{{ rec.id }}/substitute" class="entry-form">
+          <input type="hidden" name="base_revision" value="{{ revision }}">
+          <div class="two-col"><label>原菜<input name="from" required placeholder="胡萝卜" list="veg-list"></label><label>替代菜<input name="to" required placeholder="白萝卜" list="veg-list"></label></div>
+          <div class="two-col"><label>优先级<input name="priority" type="number" min="1" value="1"></label><label>备注<input name="note" placeholder="先换耐放的根菜"></label></div>
+          <button class="btn" type="submit">保存替换规则</button>
+        </form>
+      </details>
+
+      <details class="entry-card">
+        <summary>调整箱型 <span>+</span></summary>
+        <form method="post" action="/app/sessions/{{ rec.id }}/box" class="entry-form">
+          <input type="hidden" name="base_revision" value="{{ revision }}">
+          <div class="two-col"><label>箱型代码<input name="box" required placeholder="V1"></label><label>箱型名称<input name="box_name" placeholder="小盒"></label></div>
+          <div class="two-col"><label>蔬菜<input name="veg" required placeholder="胡萝卜" list="veg-list"></label><label>每箱 kg<input name="qty" type="number" step="0.001" min="0.001" required placeholder="1"></label></div>
+          <button class="btn" type="submit">保存箱型装菜</button>
+        </form>
+      </details>
+    </div>
+    <datalist id="veg-list">{% for row in report.picking %}<option value="{{ row.veg }}">{% endfor %}{% for box in state.box_types %}{% for item in box['items'] %}<option value="{{ item.veg }}">{% endfor %}{% endfor %}</datalist>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

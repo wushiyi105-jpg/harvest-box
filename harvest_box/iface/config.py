@@ -6,14 +6,15 @@ PRODUCT = {
   "slug": "harvest-box",
   "pkg": "harvest_box",
   "cn": "周箱分配",
-  "kicker": "每周分箱与装箱单",
+  "kicker": "本周装箱 · 实收与缺口",
   "headline": "今天少两筐菜，先知道哪一箱要换。",
-  "deck": "导入客户、箱型与当天实收；暂停户不占库存，缺菜按规则替换，每箱清单可直接打印。",
-  "action": "生成装箱单",
+  "deck": "把本周实收、客户箱型和暂停/忌口放在同一张台面上。先扣库存，再按规则替换，最后打印能带走的拣货单。",
+  "action": "打开本周装箱",
   "steps": [
-    "登记实收与订单",
-    "按箱型分配",
-    "打印拣货清单"
+    "登记实收",
+    "核对订单",
+    "处理替换",
+    "确认拣货"
   ],
   "fields": [
     {
@@ -38,16 +39,16 @@ PRODUCT = {
     "stock": "veg,kg\n胡萝卜,7\n土豆,16"
   },
   "theme": {
-    "bg": "#f1f0e4",
-    "surface": "#fffdf1",
-    "ink": "#28331f",
-    "muted": "#69715e",
-    "line": "#d8d4bd",
-    "accent": "#4e7a35",
-    "accent2": "#9a641f",
+    "bg": "#eef0e5",
+    "surface": "#fffdf5",
+    "ink": "#24301f",
+    "muted": "#68705b",
+    "line": "#d6d6bf",
+    "accent": "#3f7135",
+    "accent2": "#b96c2b",
     "radius": "8px",
     "font": "system-ui, sans-serif",
     "serif": "Georgia, serif"
   },
-  "layout": "split"
+  "layout": "board"
 }

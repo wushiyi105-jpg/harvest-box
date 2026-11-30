@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import csv
 import io
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import FastAPI, Form, Request
@@ -12,11 +14,26 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from harvest_box.adapters.db import init_db, store
+from harvest_box.adapters.db import RevisionConflict, init_db, store
 from harvest_box.adapters.model_api import OpenAICompatibleClient
 from harvest_box.app.assistant import generate_draft
-from harvest_box.app.service import execute
-from harvest_box.domain.reconcile import DomainError
+from harvest_box.app.service import (
+    apply_action,
+    create_from_csv,
+    create_week,
+    execute,
+    result_for,
+    state_for,
+)
+from harvest_box.domain.allocate import (
+    DomainError,
+    build_report,
+    export_boxes_csv,
+    export_markdown,
+    export_picking_csv,
+    fmt_qty,
+    seed_state,
+)
 from harvest_box.iface.config import PRODUCT
 from harvest_box.iface.settings_store import SettingsError, SettingsStore
 from harvest_box.ports.model_client import ModelClient, ModelError
@@ -28,6 +45,17 @@ KIND = PRODUCT.get("kind") or SLUG
 settings_store = SettingsStore(SETTINGS_PATH)
 TEMPLATES = Jinja2Templates(directory=str(ROOT / "templates"))
 TEMPLATES.env.globals["p"] = PRODUCT
+TEMPLATES.env.filters["qty"] = fmt_qty
+
+
+def _local_dt(value: Any) -> str:
+    try:
+        return datetime.fromisoformat(str(value)).astimezone().strftime("%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return str(value or "")
+
+
+TEMPLATES.env.filters["localdt"] = _local_dt
 
 app = FastAPI(title=PRODUCT["name"])
 app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
@@ -62,13 +90,85 @@ def _save_draft(text: str) -> dict[str, Any]:
     return draft
 
 
-def values(request: Request) -> dict[str, str]:
-    return {name: request.query_params.get(name, "") for name in request.query_params}
+def _load_session(record_id: str) -> dict[str, Any] | None:
+    record = store.get(record_id)
+    if record is None or record["kind"] != "harvest-box-session":
+        return None
+    return record
+
+
+def _session_context(record: dict[str, Any], *, error: str = "", notice: str = "") -> dict[str, Any]:
+    state = state_for(record)
+    report = result_for(state)
+    revision = int((record.get("fields") or {}).get("revision", 1))
+    return {"rec": record, "state": state, "report": report, "revision": revision, "error": error, "notice": notice}
+
+
+def _not_found(request: Request, message: str = "记录不存在"):
+    return TEMPLATES.TemplateResponse(request, "not_found.html", {"message": message}, status_code=404)
+
+
+def _workbench_context(*, values: dict[str, Any] | None = None, error: str = "",
+                       draft: dict[str, Any] | None = None, draft_id: str = "") -> dict[str, Any]:
+    return {
+        "values": values or {},
+        "draft": draft,
+        "draft_id": draft_id,
+        "records": store.list("harvest-box-session", 6),
+        "sample": build_report(seed_state("2026-11-30")),
+        "today": date.today().isoformat(),
+        "error": error,
+    }
+
+
+async def _mutate(request: Request, record_id: str, action: str) -> Any:
+    record = _load_session(record_id)
+    if record is None:
+        return _not_found(request)
+    form = await request.form()
+    fields = {key: str(value) for key, value in form.items()}
+    try:
+        expected = int(fields.get("base_revision", "0") or 0)
+        current = int((record.get("fields") or {}).get("revision", 0))
+        if current != expected:
+            return TEMPLATES.TemplateResponse(
+                request, "session.html",
+                _session_context(record, error=f"页面已更新（{current}），请刷新后再提交。"),
+                status_code=409,
+            )
+        state = apply_action(state_for(record), action, fields, fields.get("confirmed_by", ""))
+        result = result_for(state)
+        store.update(record_id, expected, result["status"], {"state": state}, result)
+    except RevisionConflict as exc:
+        fresh = _load_session(record_id)
+        if fresh is None:
+            return _not_found(request)
+        return TEMPLATES.TemplateResponse(
+            request, "session.html",
+            _session_context(fresh, error=f"页面已更新（{exc.current}），请刷新后再提交。"),
+            status_code=409,
+        )
+    except Exception as exc:
+        fresh = _load_session(record_id)
+        if fresh is None:
+            return _not_found(request)
+        message = str(exc) if isinstance(exc, ValueError) else "保存失败，请刷新后重试。"
+        return TEMPLATES.TemplateResponse(request, "session.html", _session_context(fresh, error=message), status_code=400)
+    return RedirectResponse(f"/app/sessions/{record_id}?notice={quote(ACTION_NOTICES.get(action, '已保存'))}", status_code=303)
+
+
+ACTION_NOTICES = {
+    "stock": "实收已保存，分配已重算",
+    "customer": "订单已加入，分配已重算",
+    "substitute": "替换规则已保存，分配已重算",
+    "box": "箱型已保存，分配已重算",
+    "confirm": "本周装箱已确认",
+}
 
 
 @app.get("/", response_class=HTMLResponse)
 def landing(request: Request):
-    sample = execute(PRODUCT["sample"])["result"]
+    sample = build_report(seed_state("2026-11-30"))
     return TEMPLATES.TemplateResponse(request, "landing.html", {"sample": sample})
 
 
@@ -82,11 +182,159 @@ def workbench(request: Request):
         if rec and rec["kind"] == "assistant-draft":
             draft = rec
             vals = rec["fields"]
-    return TEMPLATES.TemplateResponse(request, "index.html", {
-        "values": vals, "records": store.list("harvest-box", 6), "draft": draft, "error": None,
-    })
+    return TEMPLATES.TemplateResponse(request, "workbench.html", _workbench_context(values=vals, draft=draft, draft_id=draft_id or ""))
 
 
+@app.post("/app/sessions/sample")
+async def create_sample(request: Request, week_of: str = Form("")):
+    try:
+        data = create_week("sample", week_of)
+    except DomainError as exc:
+        return TEMPLATES.TemplateResponse(request, "workbench.html",
+                                          _workbench_context(values={"week_of": week_of}, error=str(exc)), status_code=400)
+    store.save("harvest-box-session", data["status"], data["fields"], data["result"], data["id"])
+    return RedirectResponse(f"/app/sessions/{data['id']}", status_code=303)
+
+
+@app.post("/app/sessions/blank")
+async def create_blank(request: Request, week_of: str = Form("")):
+    try:
+        data = create_week("blank", week_of)
+    except DomainError as exc:
+        return TEMPLATES.TemplateResponse(request, "workbench.html",
+                                          _workbench_context(values={"week_of": week_of}, error=str(exc)), status_code=400)
+    store.save("harvest-box-session", data["status"], data["fields"], data["result"], data["id"])
+    return RedirectResponse(f"/app/sessions/{data['id']}", status_code=303)
+
+
+@app.post("/app/sessions/import")
+async def create_import(
+    request: Request,
+    customers: str = Form(""),
+    boxes: str = Form(""),
+    stock: str = Form(""),
+    week_of: str = Form(""),
+):
+    values = {"customers": customers, "boxes": boxes, "stock": stock, "week_of": week_of}
+    try:
+        data = create_from_csv(values, week_of)
+    except DomainError as exc:
+        return TEMPLATES.TemplateResponse(request, "workbench.html",
+                                          _workbench_context(values=values, error=str(exc)), status_code=400)
+    store.save("harvest-box-session", data["status"], data["fields"], data["result"], data["id"])
+    return RedirectResponse(f"/app/sessions/{data['id']}", status_code=303)
+
+
+@app.get("/app/sessions/{record_id}", response_class=HTMLResponse)
+def session_page(request: Request, record_id: str):
+    record = _load_session(record_id)
+    if record is None:
+        return _not_found(request)
+    return TEMPLATES.TemplateResponse(request, "session.html", _session_context(
+        record, notice=request.query_params.get("notice", ""), error=request.query_params.get("error", ""),
+    ))
+
+
+@app.post("/app/sessions/{record_id}/stock")
+async def session_add_stock(request: Request, record_id: str):
+    return await _mutate(request, record_id, "stock")
+
+
+@app.post("/app/sessions/{record_id}/customer")
+async def session_add_customer(request: Request, record_id: str):
+    return await _mutate(request, record_id, "customer")
+
+
+@app.post("/app/sessions/{record_id}/substitute")
+async def session_add_substitute(request: Request, record_id: str):
+    return await _mutate(request, record_id, "substitute")
+
+
+@app.post("/app/sessions/{record_id}/box")
+async def session_add_box(request: Request, record_id: str):
+    return await _mutate(request, record_id, "box")
+
+
+@app.post("/app/sessions/{record_id}/confirm")
+async def session_confirm(request: Request, record_id: str):
+    form = await request.form()
+    actor = str(form.get("confirmed_by") or "本机配菜员").strip()
+    record = _load_session(record_id)
+    if record is None:
+        return _not_found(request)
+    try:
+        expected = int(form.get("base_revision", "0") or 0)
+        current = int((record.get("fields") or {}).get("revision", 0))
+        if current != expected:
+            return TEMPLATES.TemplateResponse(
+                request, "session.html",
+                _session_context(record, error=f"页面已更新（{current}），请刷新后再提交。"),
+                status_code=409,
+            )
+        state = apply_action(state_for(record), "confirm", {"base_revision": form.get("base_revision", "0")}, actor)
+        result = result_for(state)
+        store.update(record_id, expected, result["status"], {"state": state}, result)
+    except RevisionConflict as exc:
+        fresh = _load_session(record_id)
+        return TEMPLATES.TemplateResponse(
+            request, "session.html", _session_context(fresh, error=f"页面已更新（{exc.current}），请刷新后再提交。"),
+            status_code=409,
+        )
+    except Exception as exc:
+        fresh = _load_session(record_id)
+        if fresh is None:
+            return _not_found(request)
+        message = str(exc) if isinstance(exc, ValueError) else "确认失败，请刷新后重试。"
+        return TEMPLATES.TemplateResponse(request, "session.html", _session_context(fresh, error=message), status_code=400)
+    return RedirectResponse(f"/app/sessions/{record_id}?notice={quote('本周装箱已确认')}", status_code=303)
+
+
+@app.get("/app/sessions/{record_id}/picking", response_class=HTMLResponse)
+def picking_page(request: Request, record_id: str):
+    record = _load_session(record_id)
+    if record is None:
+        return _not_found(request)
+    return TEMPLATES.TemplateResponse(request, "picking.html", _session_context(record))
+
+
+@app.get("/app/sessions/{record_id}/picking.csv")
+def picking_csv(record_id: str):
+    record = _load_session(record_id)
+    if record is None:
+        return PlainTextResponse("记录不存在", status_code=404)
+    report = result_for(state_for(record))
+    return PlainTextResponse(export_picking_csv(report), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="harvest-box-{record_id}-picking.csv"'})
+
+
+@app.get("/app/sessions/{record_id}/boxes.csv")
+def boxes_csv(record_id: str):
+    record = _load_session(record_id)
+    if record is None:
+        return PlainTextResponse("记录不存在", status_code=404)
+    report = result_for(state_for(record))
+    return PlainTextResponse(export_boxes_csv(report), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="harvest-box-{record_id}-boxes.csv"'})
+
+
+@app.get("/app/sessions/{record_id}/picking.md")
+def picking_md(record_id: str):
+    record = _load_session(record_id)
+    if record is None:
+        return PlainTextResponse("记录不存在", status_code=404)
+    report = result_for(state_for(record))
+    return PlainTextResponse(export_markdown(report), media_type="text/markdown; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="harvest-box-{record_id}-picking.md"'})
+
+
+@app.get("/app/records", response_class=HTMLResponse)
+def record_list(request: Request):
+    sessions = store.list("harvest-box-session", 40)
+    legacy = store.list("harvest-box", 20)
+    return TEMPLATES.TemplateResponse(request, "records.html", {"sessions": sessions, "legacy": legacy})
+
+
+# ---- v0.1.1 legacy CSV workbench, kept for old links and CLI compatibility ----
 @app.post("/app/run")
 async def run_product(request: Request):
     form = await request.form()
@@ -104,39 +352,42 @@ async def run_product(request: Request):
     try:
         data = execute(fields)
         store.save("harvest-box", data["status"], data["fields"], data["result"], data["id"])
-    except DomainError as exc:
+    except Exception as exc:
+        from harvest_box.domain.reconcile import DomainError
+
+        if not isinstance(exc, DomainError):
+            raise
         return TEMPLATES.TemplateResponse(request, "index.html", {
             "values": fields, "records": store.list("harvest-box", 6), "draft": None, "error": str(exc),
         }, status_code=400)
     return RedirectResponse(f"/app/records/{data['id']}", status_code=303)
 
 
-@app.get("/app/records", response_class=HTMLResponse)
-def record_list(request: Request):
-    return TEMPLATES.TemplateResponse(request, "list.html", {"records": store.list("harvest-box", 40)})
-
-
 @app.get("/app/records/{record_id}.md", response_class=PlainTextResponse)
 def export_md(record_id: str):
-    rec = store.get(record_id)
-    if rec is None:
+    record = store.get(record_id)
+    if record is None:
         return PlainTextResponse("记录不存在", status_code=404)
-    return PlainTextResponse(_markdown(rec), media_type="text/markdown; charset=utf-8",
+    if record["kind"] == "harvest-box-session":
+        return RedirectResponse(f"/app/sessions/{record_id}/picking.md", status_code=303)
+    return PlainTextResponse(_legacy_markdown(record), media_type="text/markdown; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="{record_id}.md"'})
 
 
 @app.get("/app/records/{record_id}.csv", response_class=PlainTextResponse)
 def export_csv(record_id: str):
-    rec = store.get(record_id)
-    if rec is None:
+    record = store.get(record_id)
+    if record is None:
         return PlainTextResponse("记录不存在", status_code=404)
-    content = rec["result"].get("artifact", {}).get("content", "")
+    if record["kind"] == "harvest-box-session":
+        return RedirectResponse(f"/app/sessions/{record_id}/picking.csv", status_code=303)
+    content = record["result"].get("artifact", {}).get("content", "")
     if not content:
-        rows = [{"label": m["label"], "value": m["value"]} for m in rec["result"].get("metrics", [])]
+        rows = [{"label": m["label"], "value": m["value"]} for m in record["result"].get("metrics", [])]
         out = io.StringIO()
-        w = csv.DictWriter(out, fieldnames=["label", "value"])
-        w.writeheader()
-        w.writerows(rows)
+        writer = csv.DictWriter(out, fieldnames=["label", "value"])
+        writer.writeheader()
+        writer.writerows(rows)
         content = out.getvalue()
     return PlainTextResponse(content, media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="{record_id}.csv"'})
@@ -144,13 +395,15 @@ def export_csv(record_id: str):
 
 @app.get("/app/records/{record_id}", response_class=HTMLResponse)
 def record_detail(request: Request, record_id: str):
-    rec = store.get(record_id)
-    if rec is None:
-        return PlainTextResponse("记录不存在", status_code=404)
-    return TEMPLATES.TemplateResponse(request, "record.html", {"rec": rec})
+    record = store.get(record_id)
+    if record is None:
+        return _not_found(request)
+    if record["kind"] == "harvest-box-session":
+        return RedirectResponse(f"/app/sessions/{record_id}", status_code=303)
+    return TEMPLATES.TemplateResponse(request, "record.html", {"rec": record})
 
 
-def _markdown(rec: dict[str, Any]) -> str:
+def _legacy_markdown(rec: dict[str, Any]) -> str:
     lines = [f"# {rec['result']['title']}", "", rec["result"]["summary"], ""]
     for m in rec["result"].get("metrics", []):
         lines.append(f"- **{m['label']}**：{m['value']}")
@@ -176,14 +429,13 @@ def assistant_page(request: Request):
 
 @app.post("/app/assistant")
 def assistant_run(request: Request, text: str = Form("")):
-    ai = settings_store.ai_view()
     try:
         draft = _save_draft(text)
     except SettingsError as exc:
-        return TEMPLATES.TemplateResponse(request, "assistant.html", {"p": PRODUCT, "ai": ai, "text": text, "proposal": None, "draft_id": "", "error": str(exc)})
+        return TEMPLATES.TemplateResponse(request, "assistant.html", {"p": PRODUCT, "ai": settings_store.ai_view(), "text": text, "proposal": None, "draft_id": "", "error": str(exc)})
     except ModelError as exc:
-        return TEMPLATES.TemplateResponse(request, "assistant.html", {"p": PRODUCT, "ai": ai, "text": text, "proposal": None, "draft_id": "", "error": exc.message})
-    return TEMPLATES.TemplateResponse(request, "assistant.html", {"p": PRODUCT, "ai": ai, "text": text, "proposal": draft, "draft_id": draft["draft_id"], "error": ""})
+        return TEMPLATES.TemplateResponse(request, "assistant.html", {"p": PRODUCT, "ai": settings_store.ai_view(), "text": text, "proposal": None, "draft_id": "", "error": exc.message})
+    return TEMPLATES.TemplateResponse(request, "assistant.html", {"p": PRODUCT, "ai": settings_store.ai_view(), "text": text, "proposal": draft, "draft_id": draft["draft_id"], "error": ""})
 
 
 @app.get("/app/me", response_class=HTMLResponse)

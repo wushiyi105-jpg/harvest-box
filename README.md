@@ -1,54 +1,76 @@
 # Harvest Box
 
-**周箱分配。导入客户、箱型与当天实收；暂停户不占库存，缺菜按规则替换，每箱清单可直接打印。**
+**周箱分配工作台：把本周实收、箱型订单、暂停/忌口、缺菜替换、确认装箱和拣货单放在同一张台面上。**
 
-Harvest Box 只解决一个明确时刻：今天少两筐菜，先知道哪一箱要换。 输入是用户手里的真实清单，输出是一份能带走、能复核的单。
+Harvest Box 只处理一个具体时刻：今天少两筐菜，先知道哪一箱要换、换多少、谁去取。输入是社区农场手里的本周清单，输出是一份能打印、能导出、能复核的拣货单。
 
-## 真实样例
+## 内置样例
 
-点开应用可一键填入内置样例，得到：`1 箱有缺菜`。
+打开 `/` 或 `/app`，可以直接进入内置样例周。样例包含八户、两档箱型（V1 小盒 / V2 家庭盒）、一户暂停、一户不吃香菜，以及一次胡萝卜临时缺菜：
 
-内置样例由本地规则计算，不是效果图；落地页、工作台结果和导出文件使用同一份 `run()` 返回值。
+- 有效箱 **7**
+- 暂停 **1**（孙家，不占库存）
+- 发生替换 **1**（郑家的 2 kg 胡萝卜换白萝卜）
+- 待处理 **0**
+
+页面、总拣货 CSV、逐箱 CSV 和 Markdown 都从同一份 `build_report()` 计算生成，不是静态效果图。
 
 ## 跑起来
 
 ```powershell
 uv sync --locked
-uv run python -m harvest_box demo
 uv run python -m harvest_box web --port 8000
 ```
 
-打开 `http://127.0.0.1:8000`。数据库默认 `data/harvest-box.db`，可用 `HARVEST_BOX_DB` 覆盖。
+打开 `http://127.0.0.1:8000`。数据库默认 `data/harvest-box.db`，可用 `HARVEST_BOX_DB` 覆盖；启动时由 Alembic 升级，旧库会保留已有记录。
+
+也可以跑一次命令行样例：
+
+```powershell
+uv run python -m harvest_box demo
+```
 
 ## 主流程
 
-1. 登记实收与订单
-2. 按箱型分配
-3. 打印拣货清单
+1. **登记实收**：每批一个唯一批号、蔬菜名、kg 数量、日期和来源；重复批号直接拒绝。
+2. **核对订单**：每户选择箱型；暂停户不占库存；忌口支持「不要香菜」「香菜」等写法。
+3. **按规则替换**：库存不足先走替换规则，例如胡萝卜 → 白萝卜；替换后仍有缺口会进入待处理。
+4. **确认装箱**：只有 0 个未处理缺口时才能确认；确认后记录确认人和本地时间，并锁定本周的实收、订单、替换和箱型写入；要调整需新建一张周单。
+5. **打印/导出**：总拣货表按蔬菜汇总，逐箱清单按客户勾箱；可导出 `picking.csv`、`boxes.csv`、`picking.md`。
 
-字段要求见工作台内占位提示；提交后会检查缺列、重复、负数、非法日期或关系断点，错误回到表单并指出具体项。
+所有写操作都带 `base_revision`。两个标签页同时提交时，旧页面会得到 409「页面已更新」，不会静默覆盖新数据。
 
 ## 页面
 
 | 页面 | 路径 | 用途 |
 | --- | --- | --- |
-| 落地页 | `/` | 用途、真实结果、开始入口 |
-| 工作台 | `/app` | 输入、样例、最近处理 |
-| 记录列表 | `/app/records` | 历史结果 |
-| 结果详情 | `/app/records/{id}` | 指标、逐项表、异常、原始输入 |
-| CSV / Markdown | `/app/records/{id}.csv`、`.md` | 可复核导出 |
-| AI 助手 | `/app/assistant` | 文本 → 字段草稿，用户确认 |
-| 个人主页 | `/app/me` | 本机身份与偏好 |
-| 设置 | `/app/settings` | 显示名、默认单位、模型配置 |
-| 帮助 | `/help` | 数据位置、失败恢复 |
+| 落地页 | `/` | 用途、样例指标、开始入口 |
+| 本周装箱台 | `/app` | 新建样例周 / 空白周、CSV 或 AI 草稿导入、最近周 |
+| 周工作台 | `/app/sessions/{id}` | 库存票、逐箱卡片、替换/待处理、确认、补录 |
+| 拣货单 | `/app/sessions/{id}/picking` | 可打印总拣货表、逐箱清单 |
+| 总拣货 CSV | `/app/sessions/{id}/picking.csv` | 按蔬菜汇总 |
+| 逐箱 CSV | `/app/sessions/{id}/boxes.csv` | 每户每箱明细 |
+| Markdown | `/app/sessions/{id}/picking.md` | 组合报告，便于粘贴归档 |
+| 历史周 | `/app/records` | 新周单与旧 CSV 记录 |
+| AI 助手 | `/app/assistant` | 文本 → 候选字段，人工确认后建周 |
+| 模型设置 | `/app/settings/ai` | OpenAI 兼容 Base URL、模型名、加密 Key |
+| 个人主页 / 设置 | `/app/me`、`/app/settings` | 本机身份与显示偏好 |
+| 帮助 | `/help` | 流程、数据位置、失败恢复、边界 |
+
+## 数据与导出
+
+- 周单状态存在 SQLite 的 `records` 表，`kind=harvest-box-session`，`fields` 保存完整状态和 `revision`，`result` 保存最近一次报告快照。
+- 旧版 `/app/run` 和 `kind=harvest-box` 记录仍保留，旧 CSV / Markdown 链接可继续打开。
+- 导出直接从当前状态重算，不依赖页面缓存；确认后导出会带上确认人和确认时间。
+- v0.1.3 只支持 kg；遇到非 kg 会明确报错，不会静默换算。
 
 ## AI 边界
 
-助手通过 OpenAI 兼容的 `/chat/completions` 提取字段候选，每条标“待确认”；保存仍走原表单校验。未配置、鉴权失败、限流、超时或 JSON 不合法时保留原文，用户可手填继续；不再用本地规则假装 AI。模型设置页 `/app/settings/ai` 支持保存、替换、删除 Key 和主动测试连接；Key 以 Fernet 密文本机保存，页面只显示末四位。真实模型连接待用户用自己的 Key 验证，CI 不调用第三方模型。
+AI 助手通过 OpenAI 兼容的 `/chat/completions` 提取候选字段，每条仍标「待确认」；保存必须回到工作台走领域校验。未配置、鉴权失败、限流、超时或 JSON 不合法时保留原文，用户可手填继续；不会用本地规则假装模型结果。Key 以 Fernet 密文本机保存，页面只显示末四位。CI 不调用第三方模型，真实模型连接需要使用者自己的 Key 验证。
 
 ## 工程
 
-FastAPI + Jinja + SQLite + SQLAlchemy + Alembic + Pydantic + Typer，Python ≥3.10。分层为 `domain/`、`app/`、`ports/`、`adapters/`、`iface/`；Web 与 CLI 共用 `app/service.execute`。
+FastAPI + Jinja + SQLite + SQLAlchemy + Alembic + Pydantic + Typer，Python ≥3.10。分层为 `domain/`、`app/`、`ports/`、`adapters/`、`iface/`；页面与导出共用领域报告。
 
 ```powershell
 uv run ruff check .
@@ -59,23 +81,26 @@ uv run alembic upgrade head
 ## 已知边界
 
 - 本地单机版，无多用户登录；身份与偏好存 `data/settings.json`。
-- 样例只覆盖一条主流程；真实用户试用与收费假设尚未验证。
-- 上传附件入口只保留字段，当前不保存原始文件。
-
-## 许可
-
-MIT。作者署名 shiyi。
+- 不包含支付、配送路线、真实客户账号或云端多租户。
+- 样例是合成种子，不是真实农场数据；真实用户试用与收费假设尚未验证。
+- 没有可用替换且库存不足时，系统会保留缺口并阻止确认，不会自动凑数。
 
 ## 界面证据
 
-以下为本机实跑、Playwright + Chrome 无头截图的真实页面，不是效果图：
+以下为本机实跑、Playwright 驱动 Edge 按真实视口截取的页面，不是效果图：
 
-![工作台 1280](assets/shots/harvest-box-workbench-1280.png)
+![落地页 1280](assets/shots/harvest-box-v0.1.3-landing-1280.png)
 
-![结果 390](assets/shots/harvest-box-result-390.png)
+![周工作台 1280](assets/shots/harvest-box-v0.1.3-session-1280.png)
 
-![工作台 360](assets/shots/harvest-box-workbench-360.png)
+![周工作台 390](assets/shots/harvest-box-v0.1.3-session-390.png)
 
-- 桌面工作台 1280、平板 768、手机 390 / 360 均已跑主流程。
-- 结果页、设置页各有一张手机截图，导出与设置保存由测试覆盖。
-- 全部截图见 `assets/shots/`。
+- 桌面 1280、平板 768、手机 390 / 360 均已跑主流程；360 下正文不横向溢出。
+- 另有拣货单、历史周、设置页和异常态截图，见 `assets/shots/` 与 `docs/UI-EVIDENCE.md`。
+- 截图对应的测试、视口和哈希记录在 `assets/evidence/harvest-box-v0.1.3-ui.json`。
+
+## 作者
+
+小米 · GitHub [@wushiyi105-jpg](https://github.com/wushiyi105-jpg) · 17612850106
+
+MIT License。

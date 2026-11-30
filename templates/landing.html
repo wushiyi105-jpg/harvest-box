@@ -7,17 +7,24 @@
     <h1>{{ p.headline }}</h1>
     <p class="deck">{{ p.deck }}</p>
     <div class="steps">{% for step in p.steps %}<span><b>0{{ loop.index }}</b>{{ step }}</span>{% endfor %}</div>
-    <div class="cta-row"><a class="btn" href="/app">{{ p.action }}</a><a class="btn ghost" href="/app">打开工作台</a></div>
+    <div class="cta-row"><a class="btn" href="/app">{{ p.action }}</a><a class="btn ghost" href="/app/records">看历史周</a></div>
   </section>
   <section class="proof">
-    <span class="eyebrow">真实样例的结果</span>
+    <span class="eyebrow">内置样例 · 同一份真实计算</span>
     <h2>{{ sample.title }}</h2>
     <p>{{ sample.summary }}</p>
-    <div class="metrics">{% for m in sample.metrics %}<div class="metric {{ m.tone }}"><span>{{ m.label }}</span><b>{{ m.value }}</b></div>{% endfor %}</div>
-    {% for section in sample.sections[:1] %}
-      <div class="mini-table"><table><thead><tr>{% for c in section.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead><tbody>{% for row in section.rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
-    {% endfor %}
-    <p class="fine">这是本地种子数据的实际输出，不是效果图。</p>
+    <div class="metrics compact">{% for m in sample.metrics %}<div class="metric {{ m.tone }}"><span>{{ m.label }}</span><b>{{ m.value }}</b></div>{% endfor %}</div>
+    <div class="stock-rail mini">
+      {% for row in sample.picking[:4] %}
+        <div class="stock-ticket {{ 'low' if row.short > 0 else '' }}"><span class="eyebrow">{{ row.veg }}</span><b>{{ row.received|qty }}<small>kg</small></b><span>已分 {{ row.allocated|qty }} · 余 {{ row.remaining|qty }}</span></div>
+      {% endfor %}
+    </div>
+    <div class="box-preview">
+      {% for box in sample.boxes[:6] %}
+        <div class="box-mini {{ box.status }}"><b>{{ box.customer.name }}</b><span>{{ box.customer.box }} · {{ box.status_label }}</span></div>
+      {% endfor %}
+    </div>
+    <p class="fine">八户、两档箱型、一户暂停、一户不吃香菜；一次临时缺菜按白萝卜替换。不是效果图。</p>
   </section>
 </main>
 {% endblock %}

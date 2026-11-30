@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}本周装箱 · {{ p.name }}{% endblock %}
+{% block body %}
+<main class="shell">
+  <section class="hero small">
+    <span class="rule">{{ p.kicker }}</span>
+    <h1>本周装箱台</h1>
+    <p class="deck">先登记今天的实收和订单，库存票会在每一个箱子上扣减；出现缺菜就换，换不了就留在待处理里。</p>
+    <div class="steps">{% for step in p.steps %}<span><b>0{{ loop.index }}</b>{{ step }}</span>{% endfor %}</div>
+  </section>
+
+  {% if draft %}
+    <div class="alert ok standalone">AI 草稿已带来 {{ draft.fields|length }} 个候选字段。核对后可以新建一张本周箱单；模型不会直接保存。</div>
+  {% endif %}
+  {% if error %}<div class="alert standalone">{{ error }}</div>{% endif %}
+
+  <div class="workspace home-workspace">
+    <section class="pad">
+      <div class="section-head"><div><span class="eyebrow">开工</span><h2>从样例或空白周开始</h2></div><span class="revision">同一份结果用于页面与导出</span></div>
+      <div class="start-grid">
+        <div class="start-card">
+          <span class="eyebrow">内置样例</span>
+          <h3>八户 · 1 箱替换</h3>
+          <p>直接看到暂停户、忌口和缺菜替换的完整周。适合演示和复算。</p>
+          <form method="post" action="/app/sessions/sample">
+            <label>周起始<input type="date" name="week_of" value="{{ values.get('week_of', today) }}"></label>
+            <button class="btn" type="submit">打开样例周</button>
+          </form>
+        </div>
+        <div class="start-card">
+          <span class="eyebrow">空白周</span>
+          <h3>从自己的清单开始</h3>
+          <p>先建周，再从下面的实收、订单、箱型和替换规则逐项登记。</p>
+          <form method="post" action="/app/sessions/blank">
+            <label>周起始<input type="date" name="week_of" value="{{ values.get('week_of', today) }}"></label>
+            <button class="btn ghost" type="submit">新建空白周</button>
+          </form>
+        </div>
+      </div>
+
+      <details class="import-box" {% if draft %}open{% endif %}>
+        <summary>从 CSV / AI 草稿导入 <span>+</span></summary>
+        <form method="post" action="/app/sessions/import" class="entry-form">
+          <input type="hidden" name="week_of" value="{{ values.get('week_of', today) }}">
+          <label>客户（name,box,paused[,avoid]）<textarea name="customers" rows="6" placeholder="name,box,paused&#10;陈家,V1,no">{{ values.get('customers','') }}</textarea></label>
+          <label>箱型内容（box,veg,kg）<textarea name="boxes" rows="5" placeholder="box,veg,kg&#10;V1,胡萝卜,1">{{ values.get('boxes','') }}</textarea></label>
+          <label>实收（veg,kg[,received_on,supplier]）<textarea name="stock" rows="4" placeholder="veg,kg&#10;胡萝卜,7">{{ values.get('stock','') }}</textarea></label>
+          <button class="btn" type="submit">导入并打开本周</button>
+        </form>
+      </details>
+    </section>
+
+    <aside class="side">
+      <span class="eyebrow">样例现场</span>
+      <div class="metrics vertical">{% for m in sample.metrics %}<div class="metric {{ m.tone }}"><span>{{ m.label }}</span><b>{{ m.value }}</b></div>{% endfor %}</div>
+      <p class="fine">{{ sample.summary }}</p>
+      <div class="stock-rail mini">
+        {% for row in sample.picking[:4] %}<div class="stock-ticket {{ 'low' if row.short > 0 else '' }}"><span class="eyebrow">{{ row.veg }}</span><b>{{ row.received|qty }}<small>kg</small></b></div>{% endfor %}
+      </div>
+      <span class="eyebrow block">最近处理</span>
+      {% for r in records %}
+        <a class="recent" href="/app/sessions/{{ r.id }}"><b>{{ r.summary[:42] }}</b><span>{{ r.created_at|localdt }}</span></a>
+      {% else %}<p class="empty">还没有本周箱单。</p>{% endfor %}
+      <a class="side-link" href="/app/records">全部历史周 →</a>
+    </aside>
+  </div>
+</main>
+{% endblock %}

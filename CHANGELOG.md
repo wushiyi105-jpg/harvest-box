@@ -1,5 +1,16 @@
 # 变更记录
 
+## 0.1.3 · 2026-11-30
+
+- 重做周工作台：库存票、逐箱卡片、替换记录、待处理和确认放在同屏；桌面双列、手机单列。
+- 新增周一档状态机（`week_of`、`box_types`、`stock`、`customers`、`substitutes`、`confirmed_at`），页面、CSV 和 Markdown 共用 `build_report()`。
+- 新样例覆盖八户、两档箱型、一户暂停、一户忌口和一次胡萝卜缺菜：7 个有效箱、1 户暂停、1 箱替换白萝卜、0 箱待处理。
+- 新路由 `/app/sessions/{id}`、`.../picking`、`.../picking.csv`、`.../boxes.csv`、`.../picking.md`；旧 `/app/run` 和旧记录链接保留兼容。
+- 所有写操作带 revision，SQLite `BEGIN IMMEDIATE` 比较后整快照写入；过期页面返回 409。
+- 确认前必须处理完全部缺菜；确认后锁定确认人和本地时间，本周实收/订单/替换/箱型写入返回 400「已确认」，导出带确认信息。
+- Alembic 建表幂等，旧库启动自动升级；新增数据库 revision 冲突测试。
+- 补充 v0.1.3 截图、UI JSON、种子/确认导出和异常证据。
+
 ## 0.1.1 · 2026-11-29
 
 - 新增独立模型设置页 `/app/settings/ai`：OpenAI 兼容 Base URL、模型名、Key；Key 以 Fernet 密文本机保存，页面只显示末四位。

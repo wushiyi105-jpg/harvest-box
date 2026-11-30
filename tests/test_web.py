@@ -9,7 +9,7 @@ def test_landing_and_workbench():
     home = client.get("/")
     assert home.status_code == 200
     assert 'Harvest Box' in home.text
-    assert "真实样例的结果" in home.text
+    assert "内置样例 · 同一份真实计算" in home.text
     assert client.get("/app").status_code == 200
 
 

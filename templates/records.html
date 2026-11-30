@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}历史周 · {{ p.name }}{% endblock %}
+{% block body %}
+<main class="shell narrow">
+  <section class="hero small"><span class="rule">{{ p.kicker }}</span><h1>历史周</h1><p class="deck">每个周都保留实收、订单、替换规则和确认记录；打开同一周可以复核当时的每个箱子。</p></section>
+  <section class="pad">
+    <div class="section-head"><div><span class="eyebrow">周工作台</span><h2>已保存的周</h2></div><span class="muted">{{ sessions|length }} 个</span></div>
+    {% if sessions %}
+      <div class="record-list">{% for r in sessions %}<a class="record-row" href="/app/sessions/{{ r.id }}"><b>{{ r.summary }}</b><span>{{ r.week_of or r.created_at[:10] }} · {{ r.created_at|localdt }}</span><em>{{ r.status_label }}</em></a>{% endfor %}</div>
+    {% else %}<p class="empty">还没有周工作台。</p>{% endif %}
+    {% if legacy %}
+      <details class="source"><summary>旧版 CSV 处理记录（{{ legacy|length }} 条）</summary>
+        {% for r in legacy %}<a class="record-row" href="/app/records/{{ r.id }}"><b>{{ r.summary[:56] }}</b><span>{{ r.created_at|localdt }}</span><em>{{ r.status_label }}</em></a>{% endfor %}
+      </details>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

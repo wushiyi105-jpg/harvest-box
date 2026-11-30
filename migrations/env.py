@@ -1,3 +1,4 @@
+import os
 from logging.config import fileConfig
 from pathlib import Path
 
@@ -10,7 +11,8 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-DB = Path(__file__).resolve().parents[1] / "data" / "harvest-box.db"
+ROOT = Path(__file__).resolve().parents[1]
+DB = Path(os.getenv("HARVEST_BOX_DB", str(ROOT / "data" / "harvest-box.db")))
 config.set_main_option("sqlalchemy.url", f"sqlite:///{DB}")
 target_metadata = Base.metadata
 

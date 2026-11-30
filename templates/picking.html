@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}拣货单 · {{ report.title }}{% endblock %}
+{% block body %}
+<main class="shell picking-shell">
+  <section class="session-hero print-head">
+    <div>
+      <a class="backlink noprint" href="/app/sessions/{{ rec.id }}">← 回到本周装箱</a>
+      <span class="rule">{{ p.name }} · 拣货单</span>
+      <h1>{{ report.title }}</h1>
+      <p class="deck">{{ report.summary }}</p>
+      <div class="hero-facts"><span>{{ report.week_of }} 起</span><span>revision {{ revision }}</span>{% if report.confirmed_at %}<span>确认人 {{ report.confirmed_by }}</span>{% endif %}</div>
+    </div>
+    <div class="session-actions noprint">
+      <button class="btn" type="button" onclick="window.print()">打印拣货单</button>
+      <a class="btn ghost" href="/app/sessions/{{ rec.id }}/picking.csv">总拣货 CSV</a>
+      <a class="btn ghost" href="/app/sessions/{{ rec.id }}/boxes.csv">逐箱 CSV</a>
+    </div>
+  </section>
+
+  <section class="pad print-pad">
+    <div class="section-head"><div><span class="eyebrow">总拣货表</span><h2>按蔬菜从货台取货</h2></div><span class="muted">单位 kg</span></div>
+    <div class="mini-table"><table><thead><tr><th>蔬菜</th><th>实收</th><th>需求</th><th>已分</th><th>替换入</th><th>缺口</th><th>余量</th></tr></thead><tbody>
+      {% for row in report.picking %}<tr><td><b>{{ row.veg }}</b></td><td>{{ row.received|qty }}</td><td>{{ row.required|qty }}</td><td>{{ row.allocated|qty }}</td><td>{{ row.replacement_in|qty }}</td><td class="{{ 'bad' if row.short > 0 else '' }}">{{ row.short|qty }}</td><td>{{ row.remaining|qty }}</td></tr>{% endfor %}
+    </tbody></table></div>
+
+    <div class="section-head spaced"><div><span class="eyebrow">逐箱清单</span><h2>勾完一箱再下一箱</h2></div><span class="muted">{{ report.boxes|length }} 箱</span></div>
+    <div class="print-boxes">
+      {% for box in report.boxes %}
+        <article class="print-box {{ box.status }}">
+          <header><b>{{ box.customer.name }}</b><span>{{ box.customer.id }} · {{ box.customer.box }} {{ box.box_name }} · {{ box.status_label }}</span></header>
+          {% if box.status == 'paused' %}<p>暂停，不占库存。</p>
+          {% else %}
+            <table><tbody>{% for line in box.lines %}<tr><td>{{ line.veg }}</td><td>{{ line.allocated|qty }}/{{ line.need|qty }} kg</td><td>{% if line.replacement_to %}{{ line.replacement_to }} {{ line.replacement_qty|qty }} kg{% elif line.short_qty > 0 %}<b>缺 {{ line.short_qty|qty }} kg</b>{% else %}齐{% endif %}</td></tr>{% endfor %}</tbody></table>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+
+    <div class="print-notes">
+      <div><span class="eyebrow">替换记录</span>{% for item in report.substitutions %}<p>{{ item.customer_name }}：{{ item.from }} 缺 {{ item.qty|qty }} kg → {{ item.to }} {{ item.qty|qty }} kg</p>{% else %}<p class="muted">没有替换。</p>{% endfor %}</div>
+      <div><span class="eyebrow">待处理</span>{% for item in report.unresolved %}<p class="bad">{{ item.customer_name }}：{{ item.veg }} 缺 {{ item.short|qty }} kg</p>{% else %}<p class="muted">没有未处理缺口。</p>{% endfor %}</div>
+      <div><span class="eyebrow">确认</span>{% if report.confirmed_at %}<p>{{ report.confirmed_by }} · {{ report.confirmed_at|localdt }}</p>{% else %}<p class="muted">尚未确认，本单为草稿。</p>{% endif %}</div>
+    </div>
+  </section>
+</main>
+{% endblock %}
