@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from harvest_box.adapters.db import RevisionConflict, init_db, store
 from harvest_box.adapters.model_api import OpenAICompatibleClient
 from harvest_box.app.assistant import generate_draft
+from harvest_box.app.review import ReviewError, review_markdown, run_review
 from harvest_box.app.service import (
     apply_action,
     create_from_csv,
@@ -41,6 +42,7 @@ from harvest_box.ports.model_client import ModelClient, ModelError
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS_PATH = Path(os.getenv("HARVEST_BOX_SETTINGS", str(ROOT / "data" / "settings.json")))
+MAX_MEMO_TEXT = 6000
 SLUG = PRODUCT.get("slug") or PRODUCT.get("repo") or "harvest-box"
 KIND = PRODUCT.get("kind") or SLUG
 settings_store = SettingsStore(SETTINGS_PATH)
@@ -103,6 +105,29 @@ def _session_context(record: dict[str, Any], *, error: str = "", notice: str = "
     report = result_for(state)
     revision = int((record.get("fields") or {}).get("revision", 1))
     return {"rec": record, "state": state, "report": report, "revision": revision, "error": error, "notice": notice}
+
+
+def _load_review(review_id: str) -> dict[str, Any] | None:
+    record = store.get(review_id)
+    if record is None or record["kind"] != "harvest-box-review":
+        return None
+    return record
+
+
+def _review_context(
+    record: dict[str, Any], *, fields: dict[str, Any] | None = None, error: str = "",
+    notice: str = "", saved: bool = False, conflict: bool = False,
+) -> dict[str, Any]:
+    values = dict(fields or record.get("fields") or {})
+    return {
+        "rec": record,
+        "review": values,
+        "revision": int(values.get("revision", 1)),
+        "error": error,
+        "notice": notice,
+        "saved": saved,
+        "conflict": conflict,
+    }
 
 
 def _not_found(request: Request, message: str = "记录不存在"):
@@ -234,6 +259,156 @@ def session_page(request: Request, record_id: str):
     return TEMPLATES.TemplateResponse(request, "session.html", _session_context(
         record, notice=request.query_params.get("notice", ""), error=request.query_params.get("error", ""),
     ))
+
+
+@app.get("/app/sessions/{record_id}/review", response_class=HTMLResponse)
+def review_consent(request: Request, record_id: str):
+    record = _load_session(record_id)
+    if record is None:
+        return _not_found(request)
+    revision = int((record.get("fields") or {}).get("revision", 1))
+    return TEMPLATES.TemplateResponse(
+        request, "review_consent.html",
+        {"rec": record, "revision": revision, "error": request.query_params.get("error", "")},
+    )
+
+
+@app.post("/app/sessions/{record_id}/review")
+async def review_start(request: Request, record_id: str):
+    record = _load_session(record_id)
+    if record is None:
+        return _not_found(request)
+    form = await request.form()
+    revision = int((record.get("fields") or {}).get("revision", 1))
+    if str(form.get("confirm_send") or "") not in {"yes", "on", "1"}:
+        return TEMPLATES.TemplateResponse(
+            request, "review_consent.html",
+            {"rec": record, "revision": revision, "error": "请先勾选发送范围确认，再开始 AI 复核。"},
+            status_code=400,
+        )
+    try:
+        expected = int(str(form.get("base_revision") or "0") or 0)
+    except ValueError:
+        return TEMPLATES.TemplateResponse(
+            request, "review_consent.html",
+            {"rec": record, "revision": revision, "error": "页面 revision 无效，请刷新后重试。"},
+            status_code=400,
+        )
+    if expected != revision:
+        return TEMPLATES.TemplateResponse(
+            request, "session.html",
+            _session_context(record, error=f"页面已更新（{revision}），请刷新后再发起复核。"),
+            status_code=409,
+        )
+    try:
+        config = settings_store.ai_config()
+    except SettingsError as exc:
+        return TEMPLATES.TemplateResponse(
+            request, "review_consent.html",
+            {"rec": record, "revision": revision, "error": str(exc)},
+            status_code=400,
+        )
+    if config is None:
+        return TEMPLATES.TemplateResponse(
+            request, "review_consent.html",
+            {"rec": record, "revision": revision, "error": "尚未保存完整的 Base URL、模型名和 Key；先到模型设置完成配置。"},
+            status_code=400,
+        )
+    try:
+        review = run_review(record, build_model_client(config), config["model"])
+    except (ModelError, ReviewError, SettingsError) as exc:
+        message = exc.message if isinstance(exc, ModelError) else str(exc)
+        return TEMPLATES.TemplateResponse(
+            request, "review_consent.html",
+            {"rec": record, "revision": revision, "error": message},
+            status_code=400,
+        )
+    review_id = uuid4().hex[:12]
+    review["revision"] = 1
+    store.save(
+        "harvest-box-review", "reviewed", review,
+        {"status": "reviewed", "summary": review["summary"], "severity_label": review["severity_label"]},
+        review_id,
+    )
+    return RedirectResponse(f"/app/reviews/{review_id}", status_code=303)
+
+
+@app.get("/app/reviews/{review_id}.md", response_class=PlainTextResponse)
+def review_md(review_id: str):
+    record = _load_review(review_id)
+    if record is None:
+        return PlainTextResponse("复核记录不存在", status_code=404)
+    return PlainTextResponse(
+        review_markdown(record["fields"]), media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="harvest-box-review-{review_id}.md"'},
+    )
+
+
+@app.get("/app/reviews/{review_id}", response_class=HTMLResponse)
+def review_page(request: Request, review_id: str):
+    record = _load_review(review_id)
+    if record is None:
+        return _not_found(request, "复核记录不存在")
+    return TEMPLATES.TemplateResponse(
+        request, "review.html",
+        _review_context(
+            record,
+            notice="装箱处置备忘录已保存" if request.query_params.get("saved") == "1" else "",
+            saved=request.query_params.get("saved") == "1",
+        ),
+    )
+
+
+@app.post("/app/reviews/{review_id}/memo")
+async def review_save_memo(request: Request, review_id: str):
+    record = _load_review(review_id)
+    if record is None:
+        return _not_found(request, "复核记录不存在")
+    form = await request.form()
+    title = str(form.get("memo_title") or "").strip()[:160]
+    body = str(form.get("memo_body") or "").strip()
+    try:
+        expected = int(str(form.get("expected_revision") or "0") or 0)
+    except ValueError:
+        return TEMPLATES.TemplateResponse(
+            request, "review.html",
+            _review_context(record, error="页面 revision 无效，请刷新后重试。"),
+            status_code=400,
+        )
+    if not title or not body:
+        return TEMPLATES.TemplateResponse(
+            request, "review.html",
+            _review_context(record, error="备忘录标题和正文都不能为空。"),
+            status_code=400,
+        )
+    fields = dict(record.get("fields") or {})
+    memo = dict(fields.get("memo") or {})
+    memo["title"] = title
+    memo["body"] = body[:MAX_MEMO_TEXT]
+    memo["edited_at"] = datetime.now().astimezone().isoformat()
+    fields["memo"] = memo
+    result = dict(record.get("result") or {})
+    try:
+        store.update(review_id, expected, "reviewed", fields, result)
+    except RevisionConflict as exc:
+        fresh = _load_review(review_id)
+        if fresh is None:
+            return _not_found(request, "复核记录不存在")
+        fresh_fields = dict(fresh.get("fields") or {})
+        fresh_memo = dict(fresh_fields.get("memo") or {})
+        fresh_memo["title"] = title
+        fresh_memo["body"] = body[:MAX_MEMO_TEXT]
+        fresh_fields["memo"] = fresh_memo
+        return TEMPLATES.TemplateResponse(
+            request, "review.html",
+            _review_context(
+                fresh, fields=fresh_fields,
+                error=f"页面已更新（{exc.current}），本次编辑已保留；可直接再次保存。",
+                conflict=True,
+            ),
+            status_code=409,
+        )
+    return RedirectResponse(f"/app/reviews/{review_id}?saved=1", status_code=303)
 
 
 @app.post("/app/sessions/{record_id}/stock")

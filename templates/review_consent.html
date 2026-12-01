@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}复核前确认 · {{ p.name }}{% endblock %}
+{% block body %}
+<main class="shell narrow review-shell">
+  <a class="backlink" href="/app/sessions/{{ rec.id }}">← 返回本周装箱</a>
+  <section class="review-hero">
+    <div>
+      <span class="eyebrow">AI 复核 · 发送范围确认</span>
+      <h1>复核前确认</h1>
+      <p class="deck">这次复核只读取本周箱单的分配结果，不会改库存、订单或确认状态。先看清会发送什么，再开始。</p>
+      <div class="review-facts">
+        <span>{{ rec.result.title }}</span>
+        <span>revision {{ revision }}</span>
+        <span>{{ rec.result.summary }}</span>
+      </div>
+    </div>
+  </section>
+
+  {% if error %}<div class="alert standalone">{{ error }}</div>{% endif %}
+
+  <section class="pad review-consent-panel">
+    <div class="section-head">
+      <div><span class="eyebrow">发送范围</span><h2>只发装箱结果，不发客户联系方式</h2></div>
+      <span class="revision">模型 Key 不会进入请求</span>
+    </div>
+    <div class="consent-grid">
+      <div class="review-card">
+        <h3>会发送</h3>
+        <ul class="bullet">
+          <li>周次、有效箱、暂停户、替换箱和待处理数量</li>
+          <li>逐箱的箱型、每行蔬菜的需/分/缺、替换菜和偏好跳过</li>
+          <li>库存缺口与替换记录</li>
+          <li>只读工具返回的摘要</li>
+        </ul>
+      </div>
+      <div class="review-card muted-card">
+        <h3>不会发送</h3>
+        <ul class="bullet">
+          <li>客户联系方式、地址和自由文本备注</li>
+          <li>模型 Base URL、模型名和 Key</li>
+          <li>设置文件、服务器路径和原始上传表单</li>
+        </ul>
+      </div>
+    </div>
+    <div class="review-boundary">
+      <b>边界：</b>只依据本机周单和领域层分配结果，不验证实际库存、供应商称重、冷链、配送或客户是否接受替换；复核不会自动确认出库。
+    </div>
+    <form method="post" action="/app/sessions/{{ rec.id }}/review" class="review-consent-form">
+      <input type="hidden" name="base_revision" value="{{ revision }}">
+      <label class="checkline"><input type="checkbox" name="confirm_send" value="yes" required> 我已核对发送范围，同意把上述装箱结果发送给模型。</label>
+      <div class="actionline">
+        <button class="btn" type="submit">开始 AI 复核</button>
+        <a class="btn ghost" href="/app/sessions/{{ rec.id }}">先不复核</a>
+      </div>
+    </form>
+  </section>
+</main>
+{% endblock %}
