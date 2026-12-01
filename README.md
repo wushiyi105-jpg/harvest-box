@@ -105,6 +105,7 @@ uv run alembic upgrade head
 - 桌面 1280、平板 768、手机 390 / 360 均已跑主流程；360 下正文不横向溢出。
 - 另有拣货单、历史周、设置页和异常态截图，见 `assets/shots/` 与 `docs/UI-EVIDENCE.md`。
 - 截图对应的测试、视口和哈希记录在 `assets/evidence/harvest-box-v0.1.3-ui.json`；v0.1.4 设置页保存/刷新记录在 `assets/evidence/harvest-box-v0.1.4-settings.json`。
+- v0.1.4 的同提交 CI、Release 资产和复算哈希见 `docs/RELEASE-EVIDENCE-v0.1.4.md`。
 
 ## 作者
 
