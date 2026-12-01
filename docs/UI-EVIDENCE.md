@@ -1,4 +1,19 @@
-# UI 证据 · v0.1.3 / v0.1.4
+# UI 证据 · v0.1.3 / v0.1.4 / v0.1.5
+
+## v0.1.5 AI 复核
+
+v0.1.5 的 6 张截图由 Playwright 驱动 Microsoft Edge，在本机 uvicorn + `scripts/local_openai_stub.py` 上实跑；测试桩只做固定决策，不是语言模型。使用隔离数据库和设置文件，避免污染日常数据。脚本 `scripts/capture_review_v015.py` 可复跑，原始指标在 `assets/evidence/harvest-box-v0.1.5-review-ui.json`。
+
+| 文件 | 视口宽 | scrollWidth/clientWidth | 页面与结果 |
+| --- | ---: | --- | --- |
+| `assets/shots/harvest-box-v0.1.5-review-consent-1280.png` | 1280 | 1280/1280 | 复核前发送范围确认 |
+| `assets/shots/harvest-box-v0.1.5-review-1280.png` | 1280 | 1280/1280 | 高风险复核：2 箱替换、1 箱缺口、4 步工具轨迹 |
+| `assets/shots/harvest-box-v0.1.5-review-saved-1280.png` | 1280 | 1280/1280 | 保存备忘录后，显示已保存 banner |
+| `assets/shots/harvest-box-v0.1.5-review-conflict-409-1280.png` | 1280 | 1280/1280 | 旧页面保存 409，保留本次输入并回填 revision 2 |
+| `assets/shots/harvest-box-v0.1.5-review-recovered-1280.png` | 1280 | 1280/1280 | 用当前 revision 再次保存成功 |
+| `assets/shots/harvest-box-v0.1.5-review-390.png` | 390 | 390/390 | 手机单列：判断、引用、工具轨迹和备忘录均可见 |
+
+JSON 检查全部为 true：发送范围可见、AI 入口、风险 high、判断/解释/工具轨迹、`shortage_basis`/`box_context`、备忘录、4 步轨迹、409、输入保留、当前 revision 2、恢复保存、手机提示、Markdown 导出。所有截图的 `doc_scroll_width` 与 `body_scroll_width` 均等于视口宽。工具分支证据在 `assets/evidence/harvest-box-v0.1.5-plan-branches.json`：有问题样例走 4 步、齐套样例走 2 步；导出 Markdown 在 `assets/evidence/harvest-box-v0.1.5-review.md`。
 
 ## v0.1.4 设置页保存与刷新
 

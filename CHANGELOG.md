@@ -1,5 +1,15 @@
 # 变更记录
 
+## 0.1.5 · 2026-12-02
+
+- 新增 AI 装箱复核：发送范围确认、只读工具规划、风险判断、业务解释和装箱处置备忘录。
+- 新增 `harvest_context`、`shortage_basis`、`box_context`、`finish` 四个只读工具；拒绝任意路径、SQL、URL、未登记客户 ID 和多余参数。
+- 判断风险由领域层设下限：有未处理缺口至少 high，只有替换至少 medium；引用只接受可定位的指标、箱、库存行和工具步号。
+- 解释先插入领域层计算的箱数/暂停/替换/缺口事实，再补充受影响客户，不改写数量。
+- 备忘录可编辑保存和导出 Markdown；保存带 `expected_revision`，旧页面返回 409 并保留输入，可直接再次保存。
+- 新增 `/app/sessions/{id}/review`、`/app/reviews/{id}`、`/app/reviews/{id}/memo`、`/app/reviews/{id}.md`；复核记录使用 `kind=harvest-box-review`。
+- 新增四条复核测试，总测试 27 条；新增本地 OpenAI 兼容测试桩、6 张同提交 UI 截图、工具分支证据和 v0.1.5 文档。
+
 ## 0.1.4 · 2026-12-01
 
 - 设置页保存改为 POST 303 到 `/app/settings?saved=1`，保存后显示「设置已保存」提示；去掉查询串刷新后提示消失，称呼和单位仍保留。

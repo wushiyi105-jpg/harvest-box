@@ -15,6 +15,17 @@ Harvest Box 只处理一个具体时刻：今天少两筐菜，先知道哪一�
 
 页面、总拣货 CSV、逐箱 CSV 和 Markdown 都从同一份 `build_report()` 计算生成，不是静态效果图。
 
+## AI 装箱复核（v0.1.5）
+
+本周箱单生成后，可以从周工作台点「AI 复核本周装箱」。复核先显示发送范围，确认后才调用模型；模型只读应用层整理过的周单摘要和只读工具结果，不能改库存、订单、替换规则或确认状态。
+
+- **规划**：`harvest_context → shortage_basis → box_context → finish`，最多 5 步；干净周直接 `harvest_context → finish`。工具不接受任意路径、SQL、URL 或未登记客户 ID。
+- **判断**：有未处理缺口时风险至少 high，只有替换时至少 medium；领域层强制下限，模型不能把差异说成全部一致。
+- **解释**：先插入领域层计算的箱数、暂停、替换和缺口，再解释受影响客户，不改写数字。
+- **生成**：生成可编辑的装箱处置备忘录；保存带 revision，旧页面返回 409 并保留输入，可直接再次保存；可导出 Markdown。
+
+发送范围不含客户联系方式、地址、自由文本备注、模型 Key、设置文件和服务器路径。完整能力与边界见 [`docs/AI_CAPABILITIES.md`](docs/AI_CAPABILITIES.md)。
+
 ## 跑起来
 
 ```powershell
@@ -46,7 +57,10 @@ uv run python -m harvest_box demo
 | --- | --- | --- |
 | 落地页 | `/` | 用途、样例指标、开始入口 |
 | 本周装箱台 | `/app` | 新建样例周 / 空白周、CSV 或 AI 草稿导入、最近周 |
-| 周工作台 | `/app/sessions/{id}` | 库存票、逐箱卡片、替换/待处理、确认、补录 |
+| 周工作台 | `/app/sessions/{id}` | 库存票、逐箱卡片、替换/待处理、确认、补录、AI 复核入口 |
+| AI 复核确认 | `/app/sessions/{id}/review` | 发送范围确认、开始复核 |
+| AI 复核结果 | `/app/reviews/{id}` | 判断、解释、工具轨迹、备忘录保存 |
+| 复核导出 | `/app/reviews/{id}.md` | 带判断、引用和备忘录的 Markdown |
 | 拣货单 | `/app/sessions/{id}/picking` | 可打印总拣货表、逐箱清单 |
 | 总拣货 CSV | `/app/sessions/{id}/picking.csv` | 按蔬菜汇总 |
 | 逐箱 CSV | `/app/sessions/{id}/boxes.csv` | 每户每箱明细 |
@@ -60,13 +74,16 @@ uv run python -m harvest_box demo
 ## 数据与导出
 
 - 周单状态存在 SQLite 的 `records` 表，`kind=harvest-box-session`，`fields` 保存完整状态和 `revision`，`result` 保存最近一次报告快照。
+- AI 复核存在同一张表，`kind=harvest-box-review`；`fields.revision` 用于备忘录保存冲突校验，旧页面提交返回 409。
 - 旧版 `/app/run` 和 `kind=harvest-box` 记录仍保留，旧 CSV / Markdown 链接可继续打开。
 - 导出直接从当前状态重算，不依赖页面缓存；确认后导出会带上确认人和确认时间。
-- v0.1.3 只支持 kg；遇到非 kg 会明确报错，不会静默换算。
+- v0.1.5 仍只支持 kg；遇到非 kg 会明确报错，不会静默换算。
 
 ## AI 边界
 
 AI 助手通过 OpenAI 兼容的 `/chat/completions` 提取候选字段，每条仍标「待确认」；保存必须回到工作台走领域校验。未配置、鉴权失败、限流、超时或 JSON 不合法时保留原文，用户可手填继续；不会用本地规则假装模型结果。Key 以 Fernet 密文本机保存，页面只显示末四位。CI 不调用第三方模型，真实模型连接需要使用者自己的 Key 验证。
+
+v0.1.5 的 AI 复核使用同一适配器，但发送的是装箱结果而不是原始表单：模型只读 `harvest_context`、`shortage_basis`、`box_context` 三个工具，输出判断、解释和备忘录草稿；风险下限、计数和可确认性由领域层计算。备忘录保存走 `expected_revision`，不会自动确认出库。复核边界见 [`docs/AI_CAPABILITIES.md`](docs/AI_CAPABILITIES.md)。
 
 ## 工程
 
@@ -102,10 +119,25 @@ uv run alembic upgrade head
 
 ![设置页保存后 390](assets/shots/harvest-box-v0.1.4-settings-saved-390.png)
 
+AI 复核（v0.1.5，本地 OpenAI 兼容测试桩 + Edge）：
+
+![复核前发送范围确认 1280](assets/shots/harvest-box-v0.1.5-review-consent-1280.png)
+
+![AI 复核主页面 1280](assets/shots/harvest-box-v0.1.5-review-1280.png)
+
+![保存备忘录后 1280](assets/shots/harvest-box-v0.1.5-review-saved-1280.png)
+
+![旧页面保存 409 1280](assets/shots/harvest-box-v0.1.5-review-conflict-409-1280.png)
+
+![冲突恢复后再次保存 1280](assets/shots/harvest-box-v0.1.5-review-recovered-1280.png)
+
+![复核页手机 390](assets/shots/harvest-box-v0.1.5-review-390.png)
+
 - 桌面 1280、平板 768、手机 390 / 360 均已跑主流程；360 下正文不横向溢出。
 - 另有拣货单、历史周、设置页和异常态截图，见 `assets/shots/` 与 `docs/UI-EVIDENCE.md`。
-- 截图对应的测试、视口和哈希记录在 `assets/evidence/harvest-box-v0.1.3-ui.json`；v0.1.4 设置页保存/刷新记录在 `assets/evidence/harvest-box-v0.1.4-settings.json`。
-- v0.1.4 的同提交 CI、Release 资产和复算哈希见 `docs/RELEASE-EVIDENCE-v0.1.4.md`。
+- 截图对应的测试、视口和哈希记录在 `assets/evidence/harvest-box-v0.1.3-ui.json`；v0.1.4 设置页保存/刷新记录在 `assets/evidence/harvest-box-v0.1.4-settings.json`；v0.1.5 AI 复核对齐记录在 `assets/evidence/harvest-box-v0.1.5-review-ui.json`。
+- v0.1.5 的工具分支证据在 `assets/evidence/harvest-box-v0.1.5-plan-branches.json`；导出 Markdown 在 `assets/evidence/harvest-box-v0.1.5-review.md`。
+- v0.1.4 的同提交 CI、Release 资产和复算哈希见 `docs/RELEASE-EVIDENCE-v0.1.4.md`；v0.1.5 的验证见 `docs/V0.1.5-VERIFICATION.md`。
 
 ## 作者
 

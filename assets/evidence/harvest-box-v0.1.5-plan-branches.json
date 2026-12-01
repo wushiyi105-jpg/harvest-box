@@ -1,0 +1,55 @@
+{
+  "version": "v0.1.5",
+  "generated_at": "2026-12-01T23:50:33.570798+00:00",
+  "decision_source": "local deterministic decision class; not a language model",
+  "cases": [
+    {
+      "name": "有替换且仍有缺口",
+      "record_id": "branch-problem",
+      "counts": {
+        "active": 7,
+        "paused": 1,
+        "substitution_boxes": 2,
+        "unresolved_boxes": 1,
+        "substitution_events": 2,
+        "preference_skips": 1
+      },
+      "severity": "high",
+      "severity_label": "高风险",
+      "tools": [
+        "harvest_context",
+        "shortage_basis",
+        "box_context",
+        "finish"
+      ],
+      "stop_reason": "finished",
+      "tool_step_count": 4,
+      "memo_has_pending": true,
+      "memo_excerpt": "本周 7 箱有效，1 户暂停，2 箱替换，1 箱缺菜。\n郑家：胡萝卜仍有缺口，先补库存或调整替换规则。\n\n待处理：本周仍有 1 箱缺菜；先补库存或改替换规则，未处理前不要确认出库。\n\n复核边界：只依据本机周单和领域层分配结果，不验证实际库存、供应商称重、冷链、配送或客户是否接受替换。",
+      "markdown_bytes": 1616
+    },
+    {
+      "name": "齐套",
+      "record_id": "branch-clean",
+      "counts": {
+        "active": 1,
+        "paused": 0,
+        "substitution_boxes": 0,
+        "unresolved_boxes": 0,
+        "substitution_events": 0,
+        "preference_skips": 0
+      },
+      "severity": "none",
+      "severity_label": "无风险",
+      "tools": [
+        "harvest_context",
+        "finish"
+      ],
+      "stop_reason": "finished",
+      "tool_step_count": 2,
+      "memo_has_pending": false,
+      "memo_excerpt": "本单齐套，没有替换或缺口；确认前核对实际称重和配送。\n\n复核边界：只依据本机周单和领域层分配结果，不验证实际库存、供应商称重、冷链、配送或客户是否接受替换。",
+      "markdown_bytes": 1057
+    }
+  ]
+}
