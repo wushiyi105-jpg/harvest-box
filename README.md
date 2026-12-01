@@ -101,6 +101,6 @@ uv run alembic upgrade head
 
 ## 作者
 
-小米 · GitHub [@wushiyi105-jpg](https://github.com/wushiyi105-jpg) · 17612850106
+Mario Baber · 邮箱 MarioBaber@outlook.com
 
 MIT License。
