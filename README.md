@@ -137,7 +137,7 @@ AI 复核（v0.1.5，本地 OpenAI 兼容测试桩 + Edge）：
 - 另有拣货单、历史周、设置页和异常态截图，见 `assets/shots/` 与 `docs/UI-EVIDENCE.md`。
 - 截图对应的测试、视口和哈希记录在 `assets/evidence/harvest-box-v0.1.3-ui.json`；v0.1.4 设置页保存/刷新记录在 `assets/evidence/harvest-box-v0.1.4-settings.json`；v0.1.5 AI 复核对齐记录在 `assets/evidence/harvest-box-v0.1.5-review-ui.json`。
 - v0.1.5 的工具分支证据在 `assets/evidence/harvest-box-v0.1.5-plan-branches.json`；导出 Markdown 在 `assets/evidence/harvest-box-v0.1.5-review.md`。
-- v0.1.4 的同提交 CI、Release 资产和复算哈希见 `docs/RELEASE-EVIDENCE-v0.1.4.md`；v0.1.5 的验证见 `docs/V0.1.5-VERIFICATION.md`。
+- v0.1.4 的同提交 CI、Release 资产和复算哈希见 `docs/RELEASE-EVIDENCE-v0.1.4.md`；v0.1.5 的验证见 `docs/V0.1.5-VERIFICATION.md`，发布证据见 `docs/RELEASE-EVIDENCE-v0.1.5.md`。
 
 ## 作者
 
