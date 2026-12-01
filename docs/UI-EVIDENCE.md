@@ -1,4 +1,19 @@
-# UI 证据 · v0.1.3
+# UI 证据 · v0.1.3 / v0.1.4
+
+## v0.1.4 设置页保存与刷新
+
+v0.1.4 补的是设置页「保存后提示、刷新后保留」的可见证据。4 张截图由 Playwright 驱动 Microsoft Edge，在独立设置文件（`HARVEST_BOX_SETTINGS=data/settings-v014-evidence.json`）上实跑，避免把测试写入的称呼当产品默认；脚本 `scripts/capture_settings_v014.py` 可复跑，原始指标在 `assets/evidence/harvest-box-v0.1.4-settings.json`（生成时间 2026-12-01 21:20 +08）。
+
+| 文件 | 视口宽 | scrollWidth/clientWidth | 页面与结果 |
+| --- | ---: | --- | --- |
+| `assets/shots/harvest-box-v0.1.4-settings-1280.png` | 1280 | 1280/1280 | 隔离设置初始态：本机用户 / 件，无保存提示 |
+| `assets/shots/harvest-box-v0.1.4-settings-saved-1280.png` | 1280 | 1280/1280 | 填罗师傅 / 箱保存后：地址带 `?saved=1`，显示「设置已保存；刷新后仍会保留当前称呼和单位。」 |
+| `assets/shots/harvest-box-v0.1.4-settings-refreshed-1280.png` | 1280 | 1280/1280 | 去掉查询串刷新：提示消失，罗师傅 / 箱仍在 |
+| `assets/shots/harvest-box-v0.1.4-settings-saved-390.png` | 390 | 390/390 | 手机 390 保存后：提示、称呼和单位单列可见，无横向溢出 |
+
+JSON 记录的检查全部为 true：初始默认值、初始无提示、POST 303 到 `?saved=1`、保存提示可见、保存值正确、刷新无查询串、刷新无提示、刷新值保留、手机保存跳转/提示/称呼。POST 的 303 与刷新逻辑同时由 `tests/test_web.py::test_settings_save_redirect_and_refresh_keep_values` 覆盖。
+
+## v0.1.3 页面证据
 
 本仓 v0.1.3 的 14 张截图由 Playwright 驱动 Microsoft Edge、按真实 CSS 视口截取（`full_page=True`），不是效果图，也不是旧版截图复用。截图脚本 `scripts/capture_ui.py` 可复跑；原始指标在 `assets/evidence/harvest-box-v0.1.3-ui.json`（生成时间 2026-11-30 16:10 +08）。
 

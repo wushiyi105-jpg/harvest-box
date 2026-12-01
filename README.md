@@ -74,13 +74,14 @@ FastAPI + Jinja + SQLite + SQLAlchemy + Alembic + Pydantic + Typer，Python ≥3
 
 ```powershell
 uv run ruff check .
+uv run mypy harvest_box
 uv run pytest
 uv run alembic upgrade head
 ```
 
 ## 已知边界
 
-- 本地单机版，无多用户登录；身份与偏好存 `data/settings.json`。
+- 本地单机版，无多用户登录；身份与偏好默认存 `data/settings.json`，可用 `HARVEST_BOX_SETTINGS` 指向隔离文件做截图或测试。
 - 不包含支付、配送路线、真实客户账号或云端多租户。
 - 样例是合成种子，不是真实农场数据；真实用户试用与收费假设尚未验证。
 - 没有可用替换且库存不足时，系统会保留缺口并阻止确认，不会自动凑数。
@@ -95,9 +96,15 @@ uv run alembic upgrade head
 
 ![周工作台 390](assets/shots/harvest-box-v0.1.3-session-390.png)
 
+设置页保存与刷新（v0.1.4，独立设置文件实跑）：
+
+![设置页保存后 1280](assets/shots/harvest-box-v0.1.4-settings-saved-1280.png)
+
+![设置页保存后 390](assets/shots/harvest-box-v0.1.4-settings-saved-390.png)
+
 - 桌面 1280、平板 768、手机 390 / 360 均已跑主流程；360 下正文不横向溢出。
 - 另有拣货单、历史周、设置页和异常态截图，见 `assets/shots/` 与 `docs/UI-EVIDENCE.md`。
-- 截图对应的测试、视口和哈希记录在 `assets/evidence/harvest-box-v0.1.3-ui.json`。
+- 截图对应的测试、视口和哈希记录在 `assets/evidence/harvest-box-v0.1.3-ui.json`；v0.1.4 设置页保存/刷新记录在 `assets/evidence/harvest-box-v0.1.4-settings.json`。
 
 ## 作者
 

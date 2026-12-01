@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -39,7 +40,7 @@ from harvest_box.iface.settings_store import SettingsError, SettingsStore
 from harvest_box.ports.model_client import ModelClient, ModelError
 
 ROOT = Path(__file__).resolve().parents[2]
-SETTINGS_PATH = ROOT / "data" / "settings.json"
+SETTINGS_PATH = Path(os.getenv("HARVEST_BOX_SETTINGS", str(ROOT / "data" / "settings.json")))
 SLUG = PRODUCT.get("slug") or PRODUCT.get("repo") or "harvest-box"
 KIND = PRODUCT.get("kind") or SLUG
 settings_store = SettingsStore(SETTINGS_PATH)
@@ -263,7 +264,7 @@ async def session_confirm(request: Request, record_id: str):
     if record is None:
         return _not_found(request)
     try:
-        expected = int(form.get("base_revision", "0") or 0)
+        expected = int(str(form.get("base_revision", "0") or "0"))
         current = int((record.get("fields") or {}).get("revision", 0))
         if current != expected:
             return TEMPLATES.TemplateResponse(
@@ -276,6 +277,8 @@ async def session_confirm(request: Request, record_id: str):
         store.update(record_id, expected, result["status"], {"state": state}, result)
     except RevisionConflict as exc:
         fresh = _load_session(record_id)
+        if fresh is None:
+            return _not_found(request)
         return TEMPLATES.TemplateResponse(
             request, "session.html", _session_context(fresh, error=f"页面已更新（{exc.current}），请刷新后再提交。"),
             status_code=409,
@@ -338,13 +341,14 @@ def record_list(request: Request):
 @app.post("/app/run")
 async def run_product(request: Request):
     form = await request.form()
-    fields = {}
+    fields: dict[str, Any] = {}
     for item in PRODUCT["fields"]:
-        name = item["name"]
+        name = str(item["name"])
         if item.get("type") == "file":
             upload = form.get(name)
-            if upload and getattr(upload, "filename", ""):
-                fields[name] = {"filename": upload.filename, "size": 0}
+            filename = str(getattr(upload, "filename", "") or "")
+            if filename:
+                fields[name] = {"filename": filename, "size": 0}
             else:
                 fields[name] = ""
         else:
@@ -444,14 +448,14 @@ def me(request: Request):
 
 
 @app.get("/app/settings")
-def settings_page(request: Request):
-    return TEMPLATES.TemplateResponse(request, "settings.html", {"p": PRODUCT, "settings": load_settings(), "ai": settings_store.ai_view()})
+def settings_page(request: Request, saved: int = 0):
+    return TEMPLATES.TemplateResponse(request, "settings.html", {"p": PRODUCT, "settings": load_settings(), "ai": settings_store.ai_view(), "saved": bool(saved)})
 
 
 @app.post("/app/settings")
 def save_profile(display_name: str = Form("本机用户"), unit: str = Form("件")):
     save_settings(display_name, unit)
-    return RedirectResponse("/app/settings", status_code=303)
+    return RedirectResponse("/app/settings?saved=1", status_code=303)
 
 
 @app.get("/app/settings/ai")

@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
 
+import harvest_box.iface.web as web
 from harvest_box.iface.config import PRODUCT
+from harvest_box.iface.settings_store import SettingsStore
 from harvest_box.iface.web import app
 
 
@@ -30,3 +32,27 @@ def test_bad_input_returns_form_error():
     response = client.post("/app/run", data={f["name"]: "" for f in PRODUCT["fields"]})
     assert response.status_code == 400
     assert "alert" in response.text
+
+
+def test_settings_save_redirect_and_refresh_keep_values(monkeypatch, tmp_path):
+    monkeypatch.setattr(web, "settings_store", SettingsStore(tmp_path / "settings.json"))
+    client = TestClient(app)
+    response = client.post(
+        "/app/settings",
+        data={"display_name": "测试配菜员", "unit": "箱"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == "/app/settings?saved=1"
+
+    saved = client.get("/app/settings?saved=1")
+    assert saved.status_code == 200
+    assert "设置已保存" in saved.text
+    assert 'value="测试配菜员"' in saved.text
+    assert 'value="箱"' in saved.text
+
+    refreshed = client.get("/app/settings")
+    assert refreshed.status_code == 200
+    assert "设置已保存" not in refreshed.text
+    assert 'value="测试配菜员"' in refreshed.text
+    assert 'value="箱"' in refreshed.text

@@ -1,0 +1,67 @@
+{
+  "generated_at": "2026-12-01T13:20:15+00:00",
+  "base_url": "http://127.0.0.1:8794",
+  "product_version": "0.1.4",
+  "checks": {
+    "initial_default_name": true,
+    "initial_default_unit": true,
+    "initial_no_notice": true,
+    "saved_redirect": true,
+    "saved_notice_visible": true,
+    "saved_name": true,
+    "saved_unit": true,
+    "refreshed_url_has_no_query": true,
+    "refreshed_no_notice": true,
+    "refreshed_name_retained": true,
+    "refreshed_unit_retained": true,
+    "mobile_saved_redirect": true,
+    "mobile_notice_visible": true,
+    "mobile_name": true
+  },
+  "shots": [
+    {
+      "name": "settings-1280",
+      "file": "assets/shots/harvest-box-v0.1.4-settings-1280.png",
+      "width": 1280,
+      "height": 900,
+      "scroll_width": 1280,
+      "client_width": 1280,
+      "no_horizontal_overflow": true,
+      "bytes": 42981,
+      "sha256": "51ab6c3da5d0813ca8a0c5bcca811397a23fea978bea8b4f9a909853d8d641fb"
+    },
+    {
+      "name": "settings-saved-1280",
+      "file": "assets/shots/harvest-box-v0.1.4-settings-saved-1280.png",
+      "width": 1280,
+      "height": 900,
+      "scroll_width": 1280,
+      "client_width": 1280,
+      "no_horizontal_overflow": true,
+      "bytes": 45869,
+      "sha256": "4c9efe58daec96712dfa24e4f28b32c0a3444478ce35a4ce2b3d1f531032fd53"
+    },
+    {
+      "name": "settings-refreshed-1280",
+      "file": "assets/shots/harvest-box-v0.1.4-settings-refreshed-1280.png",
+      "width": 1280,
+      "height": 900,
+      "scroll_width": 1280,
+      "client_width": 1280,
+      "no_horizontal_overflow": true,
+      "bytes": 43026,
+      "sha256": "64895747cc9e5cd4861facc47b59171120345ebddec9ae897809805e97a872f3"
+    },
+    {
+      "name": "settings-saved-390",
+      "file": "assets/shots/harvest-box-v0.1.4-settings-saved-390.png",
+      "width": 390,
+      "height": 940,
+      "scroll_width": 390,
+      "client_width": 390,
+      "no_horizontal_overflow": true,
+      "bytes": 40962,
+      "sha256": "176180c5dd46d753db25700a6206085af6651fa363d027d879ac7cba95410076"
+    }
+  ]
+}
