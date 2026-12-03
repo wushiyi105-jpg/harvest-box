@@ -1,6 +1,6 @@
 [project]
 name = "harvest-box"
-version = "0.1.5"
+version = "0.1.6"
 description = "周箱分配工作台：实收、箱型订单、暂停忌口、缺菜替换、确认装箱与拣货单。"
 readme = "README.md"
 requires-python = ">=3.10"
