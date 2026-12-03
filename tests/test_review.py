@@ -55,7 +55,10 @@ class FakeClient:
         }
 
     def explain_trace(
-        self, context: dict[str, Any], history: list[dict[str, Any]], judgment: dict[str, Any],
+        self,
+        context: dict[str, Any],
+        history: list[dict[str, Any]],
+        judgment: dict[str, Any],
     ) -> dict[str, Any]:
         return {
             "summary": "先把替换和缺口处理完，再确认出库。",
@@ -65,8 +68,11 @@ class FakeClient:
         }
 
     def generate_memo(
-        self, context: dict[str, Any], history: list[dict[str, Any]],
-        judgment: dict[str, Any], explanation: dict[str, Any],
+        self,
+        context: dict[str, Any],
+        history: list[dict[str, Any]],
+        judgment: dict[str, Any],
+        explanation: dict[str, Any],
     ) -> dict[str, Any]:
         counts = context["counts"]
         return {
@@ -100,9 +106,13 @@ class MemoryStore:
 
     def save(self, kind: str, status: str, fields: dict[str, Any], result: dict[str, Any], record_id: str) -> str:
         self.rows[record_id] = {
-            "id": record_id, "kind": kind, "status": status,
-            "fields": copy.deepcopy(fields), "result": copy.deepcopy(result),
-            "created_at": "2026-12-02T00:00:00+00:00", "updated_at": "2026-12-02T00:00:00+00:00",
+            "id": record_id,
+            "kind": kind,
+            "status": status,
+            "fields": copy.deepcopy(fields),
+            "result": copy.deepcopy(result),
+            "created_at": "2026-12-02T00:00:00+00:00",
+            "updated_at": "2026-12-02T00:00:00+00:00",
         }
         return record_id
 
@@ -110,8 +120,9 @@ class MemoryStore:
         row = self.rows.get(record_id)
         return copy.deepcopy(row) if row else None
 
-    def update(self, record_id: str, expected_revision: int, status: str,
-               fields: dict[str, Any], result: dict[str, Any]) -> int:
+    def update(
+        self, record_id: str, expected_revision: int, status: str, fields: dict[str, Any], result: dict[str, Any]
+    ) -> int:
         row = self.rows.get(record_id)
         if row is None:
             raise KeyError(record_id)
@@ -162,8 +173,12 @@ def test_run_review_high_risk_and_export():
     review = run_review(_record("6"), FakeClient(), "stub-model")
     assert review["judgment"]["severity"] == "high"
     assert review["counts"] == {
-        "active": 7, "paused": 1, "substitution_boxes": 2, "unresolved_boxes": 1,
-        "substitution_events": 2, "preference_skips": 1,
+        "active": 7,
+        "paused": 1,
+        "substitution_boxes": 2,
+        "unresolved_boxes": 1,
+        "substitution_events": 2,
+        "preference_skips": 1,
     }
     assert review["tool_trace"][1]["tool"] == "shortage_basis"
     assert review["tool_trace"][2]["tool"] == "box_context"
@@ -209,9 +224,8 @@ def test_review_web_consent_save_conflict_and_markdown(monkeypatch):
     response = client.post(
         "/app/sessions/import",
         data={
-            "customers": "name,box,paused\n" + "\n".join(
-                f"{c['name']},{c['box']},{'yes' if c['paused'] else 'no'}" for c in state["customers"]
-            ),
+            "customers": "name,box,paused\n"
+            + "\n".join(f"{c['name']},{c['box']},{'yes' if c['paused'] else 'no'}" for c in state["customers"]),
             "boxes": "box,veg,kg\nV1,胡萝卜,1\nV1,土豆,2\nV2,胡萝卜,2\nV2,土豆,2",
             "stock": "veg,kg\n胡萝卜,6\n土豆,16",
             "week_of": "2026-11-30",
@@ -283,3 +297,68 @@ def test_review_web_consent_save_conflict_and_markdown(monkeypatch):
     assert exported.status_code == 200
     assert "旧页面这次编辑不能丢。" in exported.text
     assert "## 工具轨迹" in exported.text
+
+
+class FeedbackClient(FakeClient):
+    """同一条箱单里按上一步工具的真实返回值改选动作。"""
+
+    def plan_trace(self, context, history):
+        last = history[-1]
+        if last["tool"] == "harvest_context":
+            return {"action": "shortage_basis", "args": {}, "reason": "先看缺口依据"}
+        if last["tool"] == "shortage_basis":
+            if last.get("error"):
+                return {"action": "finish", "args": {}, "reason": "缺口依据读取失败，停止并请人工确认"}
+            unresolved = last.get("result", {}).get("unresolved") or []
+            if unresolved:
+                return {
+                    "action": "box_context",
+                    "args": {"customer_id": unresolved[0]["customer_id"]},
+                    "reason": "读到未解决箱，核对第一箱",
+                }
+            return {"action": "finish", "args": {}, "reason": "工具返回无缺口，结束"}
+        return {"action": "finish", "args": {}, "reason": "资料足够"}
+
+
+def test_same_planner_branches_on_controlled_tool_result(monkeypatch):
+    import harvest_box.app.review as review_mod
+
+    record = _record("6")
+    real = review_mod.execute_tool
+    mode = {"value": "dirty"}
+
+    def controlled(name, args, context):
+        if name == "shortage_basis":
+            if mode["value"] == "error":
+                raise review_mod.ReviewError("缺口依据暂时不可读")
+            if mode["value"] == "clean":
+                return {
+                    "unresolved": [],
+                    "substitutions": [],
+                    "actions": [],
+                    "safe_to_confirm": True,
+                    "summary": "本周无缺口，可继续人工确认。",
+                }
+        return real(name, args, context)
+
+    monkeypatch.setattr(review_mod, "execute_tool", controlled)
+    model = FeedbackClient()
+
+    dirty = run_review(record, model, model_label="fake")
+    assert dirty["tool_trace"][1]["tool"] == "shortage_basis"
+    assert dirty["tool_trace"][2]["tool"] == "box_context"
+    assert (
+        dirty["tool_trace"][2]["args"]["customer_id"]
+        == dirty["tool_trace"][1]["result"]["unresolved"][0]["customer_id"]
+    )
+
+    mode["value"] = "clean"
+    clean = run_review(record, model, model_label="fake")
+    assert clean["tool_trace"][1]["result"]["unresolved"] == []
+    assert clean["tool_trace"][2]["tool"] == "finish"
+
+    mode["value"] = "error"
+    failed = run_review(record, model, model_label="fake")
+    assert "不可读" in failed["tool_trace"][1]["error"]
+    assert failed["tool_trace"][2]["tool"] == "finish"
+    assert "读取失败" in failed["tool_trace"][2]["summary"]
